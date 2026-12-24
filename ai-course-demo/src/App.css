@@ -2,8 +2,9 @@
 body {
   margin: 0;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  background: #f5f7fb;
+  background: radial-gradient(ellipse at top, #1e1b4b 0%, #0b1026 60%, #050816 100%) fixed;
   color: #1f2937;
+  min-height: 100vh;
 }
 .page { max-width: 960px; margin: 0 auto; padding: 0 20px 40px; }
 
@@ -29,8 +30,11 @@ h2 { font-size: 1.15rem; margin: 0 0 12px; }
 .faq-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
 .faq-card {
   text-align: left; background: #fff; border: 1px solid #e5e7eb; border-radius: 12px;
-  padding: 16px; cursor: pointer; font: inherit; color: inherit; transition: box-shadow 0.15s, border-color 0.15s;
+  padding: 16px; cursor: pointer; font: inherit; color: inherit; transition: box-shadow 0.15s, border-color 0.15s, transform 0.15s;
+  display: flex; flex-direction: column; align-items: flex-start;
 }
+.faq-card:hover { transform: translateY(-3px); }
+.ask { margin-top: auto; }
 .faq-card:hover { border-color: #4f46e5; box-shadow: 0 4px 14px rgba(79, 70, 229, 0.12); }
 .faq-card h3 { margin: 0 0 6px; font-size: 1rem; }
 .faq-card p { margin: 0 0 10px; color: #4b5563; font-size: 0.9rem; line-height: 1.4; }
@@ -40,7 +44,7 @@ h2 { font-size: 1.15rem; margin: 0 0 12px; }
 .chat-header { display: flex; justify-content: space-between; align-items: center; }
 .chat-header h2 { margin: 0; }
 .messages {
-  display: flex; flex-direction: column; gap: 8px; height: 280px; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 8px; height: 220px; overflow-y: auto;
   margin: 12px 0; padding: 8px; background: #f9fafb; border-radius: 8px;
 }
 .bubble { max-width: 75%; padding: 8px 12px; border-radius: 14px; line-height: 1.4; font-size: 0.95rem; }
@@ -98,3 +102,11 @@ h2 { font-size: 1.15rem; margin: 0 0 12px; }
 @media (prefers-reduced-motion: reduce) {
   .xmas-banner, .xmas-text { animation: none; }
 }
+
+/* Night-sky theme: light text for things sitting directly on the dark background */
+.name { color: #fff; }
+.hero h1 { color: #fff; }
+.hero p { color: #c7d2fe; }
+.faq-header h2 { color: #fff; }
+.footer { color: #a5b4fc; }
+.xmas-banner { background: #fff; }

@@ -18,6 +18,7 @@ export default function Fireworks({ running }) {
     let nextLaunch = 0;
     const rockets = [];
     const sparks = [];
+    let flakes = [];
 
     function resize() {
       w = window.innerWidth;
@@ -25,6 +26,29 @@ export default function Fireworks({ running }) {
       canvas.width = w * dpr;
       canvas.height = h * dpr;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      flakes = Array.from({ length: Math.round(w / 12) }, () => ({
+        x: Math.random() * w,
+        y: Math.random() * h,
+        r: 0.8 + Math.random() * 2.2,
+        speed: 0.3 + Math.random() * 0.9,
+        drift: Math.random() * Math.PI * 2,
+      }));
+    }
+
+    function drawSnow() {
+      ctx.fillStyle = "rgba(255, 255, 255, 0.8)";
+      for (const f of flakes) {
+        f.y += f.speed;
+        f.drift += 0.01;
+        f.x += Math.sin(f.drift) * 0.4;
+        if (f.y > h + 5) {
+          f.y = -5;
+          f.x = Math.random() * w;
+        }
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
     function launch() {
@@ -39,12 +63,12 @@ export default function Fireworks({ running }) {
     }
 
     function burst(r) {
-      const count = 50 + Math.floor(Math.random() * 30);
+      const count = 80 + Math.floor(Math.random() * 40);
       const twoTone = Math.random() < 0.4 ? COLORS[Math.floor(Math.random() * COLORS.length)] : r.color;
       for (let i = 0; i < count; i++) {
         const angle = (Math.PI * 2 * i) / count + Math.random() * 0.2;
-        const speed = 1.5 + Math.random() * 3.5;
-        const life = 60 + Math.random() * 40;
+        const speed = 2 + Math.random() * 4;
+        const life = 70 + Math.random() * 50;
         sparks.push({
           x: r.x,
           y: r.y,
@@ -61,6 +85,10 @@ export default function Fireworks({ running }) {
 
     function frame(t) {
       ctx.clearRect(0, 0, w, h);
+      drawSnow();
+      // Additive blending + glow makes the sparks shine on the dark sky.
+      ctx.globalCompositeOperation = "lighter";
+      ctx.shadowBlur = 8;
 
       if (t > nextLaunch) {
         launch();
@@ -100,13 +128,16 @@ export default function Fireworks({ running }) {
         }
         ctx.globalAlpha = s.life / s.maxLife;
         ctx.strokeStyle = s.color;
-        ctx.lineWidth = 2;
+        ctx.shadowColor = s.color;
+        ctx.lineWidth = 2.5;
         ctx.beginPath();
         ctx.moveTo(s.px, s.py);
         ctx.lineTo(s.x, s.y);
         ctx.stroke();
       }
       ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = "source-over";
+      ctx.shadowBlur = 0;
 
       raf = requestAnimationFrame(frame);
     }
