@@ -1,5 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { cannedReplies, fallbackReply, faqs, starterMessages } from "./demoData.js";
+import { cannedReplies, fallbackReply, faqs as demoFaqs, starterMessages } from "./demoData.js";
+import { supabase } from "./supabaseClient.js";
+
+const sourceLabels = {
+  loading: "Loading FAQs…",
+  supabase: "Loaded from Supabase",
+  demo: "Built-in demo FAQs",
+};
 
 function getReply(text) {
   const lower = text.toLowerCase();
@@ -12,6 +19,31 @@ export default function App() {
   const [input, setInput] = useState("");
   const nextId = useRef(starterMessages.length + 1);
   const chatEnd = useRef(null);
+  const [faqs, setFaqs] = useState(demoFaqs);
+  const [faqSource, setFaqSource] = useState(supabase ? "loading" : "demo");
+
+  // Load published FAQs from Supabase; keep the built-in demo FAQs on any problem.
+  useEffect(() => {
+    if (!supabase) return;
+    let cancelled = false;
+    supabase
+      .from("faq_entries")
+      .select("id, question, answer")
+      .eq("is_published", true)
+      .order("id")
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        if (error || !data?.length) {
+          setFaqSource("demo");
+          return;
+        }
+        setFaqs(data);
+        setFaqSource("supabase");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     chatEnd.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -45,7 +77,10 @@ export default function App() {
         </section>
 
         <section className="faqs">
-          <h2>Popular questions</h2>
+          <div className="faq-header">
+            <h2>Popular questions</h2>
+            <span className={`source-label ${faqSource}`}>{sourceLabels[faqSource]}</span>
+          </div>
           <div className="faq-grid">
             {faqs.map((f) => (
               <button key={f.id} className="faq-card" onClick={() => send(f.question)}>

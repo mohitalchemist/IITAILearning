@@ -1,0 +1,4 @@
+# Never commit credentials
+Projectdb.txt
+.env
+.env.*
