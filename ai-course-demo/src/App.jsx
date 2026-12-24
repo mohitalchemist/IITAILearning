@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { cannedReplies, fallbackReply, faqs as demoFaqs, starterMessages } from "./demoData.js";
 import { supabase } from "./supabaseClient.js";
+import { bestFaq } from "./faqMatch.js";
 
 const sourceLabels = {
   loading: "Loading FAQs…",
@@ -8,7 +9,9 @@ const sourceLabels = {
   demo: "Built-in demo FAQs",
 };
 
-function getReply(text) {
+function getReply(text, faqs) {
+  const faq = bestFaq(text, faqs);
+  if (faq) return faq.answer;
   const lower = text.toLowerCase();
   const match = cannedReplies.find((r) => r.keywords.some((k) => lower.includes(k)));
   return match ? match.reply : fallbackReply;
@@ -53,7 +56,7 @@ export default function App() {
     const trimmed = text.trim();
     if (!trimmed) return;
     const userMsg = { id: nextId.current++, from: "user", text: trimmed };
-    const botMsg = { id: nextId.current++, from: "bot", text: getReply(trimmed) };
+    const botMsg = { id: nextId.current++, from: "bot", text: getReply(trimmed, faqs) };
     setMessages((m) => [...m, userMsg, botMsg]);
     setInput("");
   }
@@ -95,7 +98,7 @@ export default function App() {
         <section className="chat">
           <div className="chat-header">
             <h2>Chat with Sahaay</h2>
-            <span className="demo-badge small">Demo – canned replies</span>
+            <span className="demo-badge small">Demo – answers from FAQs</span>
           </div>
           <div className="messages">
             {messages.map((m) => (
