@@ -2,6 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { cannedReplies, fallbackReply, faqs as demoFaqs, starterMessages } from "./demoData.js";
 import { supabase } from "./supabaseClient.js";
 import { bestFaq } from "./faqMatch.js";
+import Fireworks from "./Fireworks.jsx";
+
+const prefersReducedMotion =
+  typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
 const sourceLabels = {
   loading: "Loading FAQs…",
@@ -24,6 +28,7 @@ export default function App() {
   const chatEnd = useRef(null);
   const [faqs, setFaqs] = useState(demoFaqs);
   const [faqSource, setFaqSource] = useState(supabase ? "loading" : "demo");
+  const [fireworksOn, setFireworksOn] = useState(!prefersReducedMotion);
 
   // Load published FAQs from Supabase; keep the built-in demo FAQs on any problem.
   useEffect(() => {
@@ -62,16 +67,33 @@ export default function App() {
   }
 
   return (
+    <>
+    <Fireworks running={fireworksOn} />
     <div className="page">
       <header className="header">
         <div className="brand">
           <span className="logo">A</span>
           <span className="name">ASahaay</span>
         </div>
-        <span className="demo-badge" title="All content on this page is fictional">
-          DEMO DATA
-        </span>
+        <div className="header-actions">
+          <button
+            className="fx-toggle"
+            onClick={() => setFireworksOn((on) => !on)}
+            aria-pressed={fireworksOn}
+            title="Turn the fireworks on or off"
+          >
+            🎆 Fireworks: {fireworksOn ? "On" : "Off"}
+          </button>
+          <span className="demo-badge" title="All content on this page is fictional">
+            DEMO DATA
+          </span>
+        </div>
       </header>
+
+      <div className="xmas-banner" role="status">
+        <span className="xmas-text">🎄 Merry Christmas! 🎄</span>
+        <span className="xmas-sub">Season&apos;s greetings from the ASahaay team</span>
+      </div>
 
       <main>
         <section className="hero">
@@ -130,5 +152,6 @@ export default function App() {
 
       <footer className="footer">ASahaay demo · fictional data only · no real customers or orders</footer>
     </div>
+    </>
   );
 }
