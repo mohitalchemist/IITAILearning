@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 
 const COLORS = ["#ef4444", "#f59e0b", "#eab308", "#10b981", "#3b82f6", "#8b5cf6", "#ec4899", "#dc2626", "#16a34a"];
 const GRAVITY = 0.06;
+const MAX_SPARKS = 450; // cap so the animation stays light on slower computers
 
 // Full-screen fireworks drawn on a canvas behind the page. Never blocks clicks.
 export default function Fireworks({ running }) {
@@ -11,7 +12,7 @@ export default function Fireworks({ running }) {
     if (!running) return;
     const canvas = canvasRef.current;
     const ctx = canvas.getContext("2d");
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     let w = 0;
     let h = 0;
     let raf = 0;
@@ -26,7 +27,7 @@ export default function Fireworks({ running }) {
       canvas.width = w * dpr;
       canvas.height = h * dpr;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      flakes = Array.from({ length: Math.round(w / 12) }, () => ({
+      flakes = Array.from({ length: Math.round(w / 18) }, () => ({
         x: Math.random() * w,
         y: Math.random() * h,
         r: 0.8 + Math.random() * 2.2,
@@ -37,6 +38,7 @@ export default function Fireworks({ running }) {
 
     function drawSnow() {
       ctx.fillStyle = "rgba(255, 255, 255, 0.8)";
+      ctx.beginPath();
       for (const f of flakes) {
         f.y += f.speed;
         f.drift += 0.01;
@@ -45,10 +47,10 @@ export default function Fireworks({ running }) {
           f.y = -5;
           f.x = Math.random() * w;
         }
-        ctx.beginPath();
+        ctx.moveTo(f.x + f.r, f.y);
         ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
-        ctx.fill();
       }
+      ctx.fill();
     }
 
     function launch() {
@@ -63,7 +65,8 @@ export default function Fireworks({ running }) {
     }
 
     function burst(r) {
-      const count = 80 + Math.floor(Math.random() * 40);
+      if (sparks.length > MAX_SPARKS) return;
+      const count = 50 + Math.floor(Math.random() * 20);
       const twoTone = Math.random() < 0.4 ? COLORS[Math.floor(Math.random() * COLORS.length)] : r.color;
       for (let i = 0; i < count; i++) {
         const angle = (Math.PI * 2 * i) / count + Math.random() * 0.2;
@@ -86,9 +89,9 @@ export default function Fireworks({ running }) {
     function frame(t) {
       ctx.clearRect(0, 0, w, h);
       drawSnow();
-      // Additive blending + glow makes the sparks shine on the dark sky.
+      // Additive blending makes overlapping sparks glow on the dark sky.
+      // (No shadowBlur: it is very expensive when drawn hundreds of times per frame.)
       ctx.globalCompositeOperation = "lighter";
-      ctx.shadowBlur = 8;
 
       if (t > nextLaunch) {
         launch();
@@ -128,7 +131,6 @@ export default function Fireworks({ running }) {
         }
         ctx.globalAlpha = s.life / s.maxLife;
         ctx.strokeStyle = s.color;
-        ctx.shadowColor = s.color;
         ctx.lineWidth = 2.5;
         ctx.beginPath();
         ctx.moveTo(s.px, s.py);
@@ -137,7 +139,6 @@ export default function Fireworks({ running }) {
       }
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = "source-over";
-      ctx.shadowBlur = 0;
 
       raf = requestAnimationFrame(frame);
     }
