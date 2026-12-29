@@ -80,27 +80,27 @@ h2 { font-size: 1.15rem; margin: 0 0 12px; }
 }
 .fx-toggle:hover { border-color: #4f46e5; }
 
-.xmas-banner {
+.festive-banner {
   display: flex; flex-direction: column; align-items: center; gap: 4px;
   margin-top: 8px; padding: 18px 16px; border-radius: 14px;
   background: rgba(255, 255, 255, 0.75); border: 1px solid #fde68a;
   box-shadow: 0 6px 24px rgba(220, 38, 38, 0.12);
   animation: pop-in 0.8s cubic-bezier(0.2, 1.4, 0.4, 1) both;
 }
-.xmas-text {
+.festive-text {
   font-size: 2rem; font-weight: 800;
-  background: linear-gradient(90deg, #dc2626, #16a34a, #eab308, #dc2626);
+  background: linear-gradient(90deg, #d97706, #db2777, #7c3aed, #d97706);
   background-size: 300% 100%;
   -webkit-background-clip: text; background-clip: text; color: transparent;
   animation: shimmer 4s linear infinite;
 }
-.xmas-sub { color: #4b5563; font-size: 0.9rem; }
+.festive-sub { color: #4b5563; font-size: 0.9rem; }
 
 @keyframes shimmer { to { background-position: 300% 0; } }
 @keyframes pop-in { from { opacity: 0; transform: scale(0.85) translateY(-8px); } to { opacity: 1; transform: none; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .xmas-banner, .xmas-text { animation: none; }
+  .festive-banner, .festive-text { animation: none; }
 }
 
 /* Night-sky theme: light text for things sitting directly on the dark background */
@@ -109,4 +109,4 @@ h2 { font-size: 1.15rem; margin: 0 0 12px; }
 .hero p { color: #c7d2fe; }
 .faq-header h2 { color: #fff; }
 .footer { color: #a5b4fc; }
-.xmas-banner { background: #fff; }
+.festive-banner { background: #fff; }

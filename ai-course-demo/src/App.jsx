@@ -90,9 +90,9 @@ export default function App() {
         </div>
       </header>
 
-      <div className="xmas-banner" role="status">
-        <span className="xmas-text">🎄 Merry Christmas! 🎄</span>
-        <span className="xmas-sub">Season&apos;s greetings from the ASahaay team</span>
+      <div className="festive-banner" role="status">
+        <span className="festive-text">✨ Advance Wishes for a Happy New Year 2027! ✨</span>
+        <span className="festive-sub">May 2027 bring you joy, health and success. Warm wishes from the ASahaay team</span>
       </div>
 
       <main>
