@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { cannedReplies, fallbackReply, faqs as demoFaqs, starterMessages } from "./demoData.js";
+import {
+  cannedReplies,
+  fallbackReply,
+  faqs as demoFaqs,
+  starterMessages,
+  suggestionChips,
+} from "./demoData.js";
 import { supabase } from "./supabaseClient.js";
 import { bestFaq } from "./faqMatch.js";
 import Fireworks from "./Fireworks.jsx";
@@ -13,13 +19,18 @@ const sourceLabels = {
   demo: "Built-in demo FAQs",
 };
 
+// Returns the reply text and which FAQ (if any) produced it.
 function getReply(text, faqs) {
   const faq = bestFaq(text, faqs);
-  if (faq) return faq.answer;
+  if (faq) return { text: faq.answer, faqId: faq.id };
   const lower = text.toLowerCase();
   const match = cannedReplies.find((r) => r.keywords.some((k) => lower.includes(k)));
-  return match ? match.reply : fallbackReply;
+  return { text: match ? match.reply : fallbackReply, faqId: null };
 }
+
+const feedbackLabels = {
+  saved: "Thanks for your feedback! 🙏",
+};
 
 export default function App() {
   const [messages, setMessages] = useState(starterMessages);
@@ -61,9 +72,38 @@ export default function App() {
     const trimmed = text.trim();
     if (!trimmed) return;
     const userMsg = { id: nextId.current++, from: "user", text: trimmed };
-    const botMsg = { id: nextId.current++, from: "bot", text: getReply(trimmed, faqs) };
+    const reply = getReply(trimmed, faqs);
+    const botMsg = {
+      id: nextId.current++,
+      from: "bot",
+      text: reply.text,
+      faqId: reply.faqId,
+      askedText: trimmed,
+      rateable: true,
+      vote: null, // "up" | "down"
+      feedback: null, // "saved" once voted
+    };
     setMessages((m) => [...m, userMsg, botMsg]);
     setInput("");
+  }
+
+  function updateMessage(id, changes) {
+    setMessages((list) => list.map((m) => (m.id === id ? { ...m, ...changes } : m)));
+  }
+
+  // Save a thumbs up/down to Supabase (insert-only table; see the migration).
+  async function rate(msg, helpful) {
+    if (msg.vote) return;
+    // The visitor always sees the thank-you right away; saving happens in the background.
+    updateMessage(msg.id, { vote: helpful ? "up" : "down", feedback: "saved" });
+    if (!supabase) return;
+    const { error } = await supabase.from("answer_feedback").insert({
+      user_message: msg.askedText.slice(0, 300),
+      faq_id: msg.faqId,
+      answer: msg.text.slice(0, 1000),
+      helpful,
+    });
+    if (error) console.warn("Feedback not saved:", error.message);
   }
 
   return (
@@ -124,11 +164,40 @@ export default function App() {
           </div>
           <div className="messages">
             {messages.map((m) => (
-              <div key={m.id} className={`bubble ${m.from}`}>
-                {m.text}
+              <div key={m.id} className={`msg ${m.from}`}>
+                <div className={`bubble ${m.from}`}>{m.text}</div>
+                {m.rateable && (
+                  <div className="feedback">
+                    <span>Was this helpful?</span>
+                    <button
+                      className={`vote ${m.vote === "up" ? "chosen" : ""}`}
+                      onClick={() => rate(m, true)}
+                      disabled={!!m.vote}
+                      aria-label="Helpful"
+                    >
+                      👍
+                    </button>
+                    <button
+                      className={`vote ${m.vote === "down" ? "chosen" : ""}`}
+                      onClick={() => rate(m, false)}
+                      disabled={!!m.vote}
+                      aria-label="Not helpful"
+                    >
+                      👎
+                    </button>
+                    {m.feedback && <span className={`fb-status ${m.feedback}`}>{feedbackLabels[m.feedback]}</span>}
+                  </div>
+                )}
               </div>
             ))}
             <div ref={chatEnd} />
+          </div>
+          <div className="chips" aria-label="Suggested questions">
+            {suggestionChips.map((c) => (
+              <button key={c.label} className="chip" onClick={() => send(c.message)}>
+                {c.label}
+              </button>
+            ))}
           </div>
           <form
             className="composer"

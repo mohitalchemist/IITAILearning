@@ -35,5 +35,13 @@ export const cannedReplies = [
   { keywords: ["hi", "hello", "namaste"], reply: "Hello! Ask me about orders, returns or refunds." },
 ];
 
+// Quick-reply buttons shown under the chat. `message` is what gets sent.
+export const suggestionChips = [
+  { label: "📦 Track my order", message: "Where is my order?" },
+  { label: "↩️ Return an item", message: "How do I return an item?" },
+  { label: "💰 Refund status", message: "When will I get my refund?" },
+  { label: "👋 Say hello", message: "Hello!" },
+];
+
 export const fallbackReply =
   "I'm a demo assistant, so I only know about orders, returns and refunds. Try asking about one of those!";

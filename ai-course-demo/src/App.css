@@ -110,3 +110,26 @@ h2 { font-size: 1.15rem; margin: 0 0 12px; }
 .faq-header h2 { color: #fff; }
 .footer { color: #a5b4fc; }
 .festive-banner { background: #fff; }
+
+/* Chat messages with feedback row */
+.msg { display: flex; flex-direction: column; }
+.msg.user { align-items: flex-end; }
+.msg.bot { align-items: flex-start; }
+.msg .bubble { max-width: 75%; }
+.feedback { display: flex; align-items: center; gap: 6px; margin: 4px 0 2px 6px; font-size: 0.75rem; color: #6b7280; }
+.vote {
+  border: 1px solid #e5e7eb; background: #fff; border-radius: 999px; padding: 1px 8px;
+  cursor: pointer; font-size: 0.85rem; line-height: 1.4; transition: transform 0.1s, border-color 0.1s;
+}
+.vote:hover:not(:disabled) { border-color: #4f46e5; transform: scale(1.1); }
+.vote:disabled { cursor: default; opacity: 0.45; }
+.vote.chosen { opacity: 1; border-color: #4f46e5; background: #eef2ff; }
+.fb-status.saved { color: #059669; }
+
+/* Suggestion chips */
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.chip {
+  border: 1px solid #c7d2fe; background: #eef2ff; color: #3730a3; border-radius: 999px;
+  padding: 6px 12px; font: inherit; font-size: 0.85rem; cursor: pointer; transition: background 0.15s, transform 0.15s;
+}
+.chip:hover { background: #e0e7ff; transform: translateY(-1px); }
