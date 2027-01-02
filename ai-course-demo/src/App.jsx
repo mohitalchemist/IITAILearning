@@ -59,6 +59,15 @@ function chatTiers(faqs) {
   ];
 }
 
+// "⏱️ ⚡ Quick answer timed out after 1.5s", "⚡ Quick answer found no match", ...
+function escalationReason(step) {
+  const tier = chatTierMeta[step.key];
+  if (step.outcome === "timed out") return `⏱️ ${step.label} timed out after ${tier.timeoutMs / 1000}s`;
+  if (step.outcome === "failed") return `⚠️ ${step.label} failed`;
+  return `${step.label} found no match`;
+}
+const chatTierMeta = Object.fromEntries(chatTiers([]).map((t) => [t.key, t]));
+
 const HANDOFF_TEXT =
   "Sorry, I couldn't find an answer to that. 😔 Would you like to talk to a person from our support team?";
 const HUMAN_TEXT =
@@ -196,8 +205,12 @@ export default function App() {
       { id: botId, from: "bot", pending: true, text: "⚡ Looking for a quick answer…" },
     ]);
     setBusy(true);
-    const result = await escalate(trimmed, chatTiers(faqs), (tier) => {
-      if (tier.key === "deep") updateMessage(botId, { text: "🔍 Quick answer didn't work, escalating to deep search…" });
+    const result = await escalate(trimmed, chatTiers(faqs), (tier, trail) => {
+      const prev = trail[trail.length - 1];
+      if (!prev) return;
+      // Leave a visible note in the chat explaining the escalation, before the answer.
+      addNoteBefore(botId, `${escalationReason(prev)} → escalating to ${tier.label}…`);
+      updateMessage(botId, { text: `${tier.label}: searching…` });
     });
     setBusy(false);
 
@@ -214,6 +227,7 @@ export default function App() {
       });
     } else {
       // Both automated tiers failed: escalate to a human.
+      addNoteBefore(botId, `${escalationReason(result.trail[result.trail.length - 1])} → handing over to 🙋 a person`);
       updateMessage(botId, {
         pending: false,
         text: HANDOFF_TEXT,
@@ -221,6 +235,15 @@ export default function App() {
         handoff: "offered",
       });
     }
+  }
+
+  // Insert a small system note just above a given message.
+  function addNoteBefore(id, text) {
+    setMessages((list) => {
+      const i = list.findIndex((m) => m.id === id);
+      const note = { id: nextId.current++, from: "system", text };
+      return i < 0 ? [...list, note] : [...list.slice(0, i), note, ...list.slice(i)];
+    });
   }
 
   function answerHandoff(msg, wantsHuman) {
@@ -341,6 +364,11 @@ export default function App() {
           </div>
           <div className="messages">
             {messages.map((m) => (
+              m.from === "system" ? (
+                <div key={m.id} className="sys-note" role="status">
+                  {m.text}
+                </div>
+              ) : (
               <div key={m.id} className={`msg ${m.from}`}>
                 <div className={`bubble ${m.from} ${m.pending ? "pending" : ""}`}>{m.text}</div>
                 {m.route && <div className="route">{m.route}</div>}
@@ -377,6 +405,7 @@ export default function App() {
                   </div>
                 )}
               </div>
+              )
             ))}
             <div ref={chatEnd} />
           </div>

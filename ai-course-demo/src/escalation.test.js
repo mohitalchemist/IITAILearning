@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { deepAnswer, escalate, expandSynonyms, quickAnswer, trailText } from "./escalation.js";
+import { deepAnswer, escalate, expandSynonyms, isOutOfScope, quickAnswer, trailText } from "./escalation.js";
 import { faqs } from "./demoData.js";
 
 const never = () => new Promise(() => {});
@@ -58,4 +58,20 @@ test("no answer (not an error) also escalates", async () => {
     { key: "deep", label: "D", timeoutMs: 20, run: () => null },
   ]);
   assert.equal(trailText(r.trail), "Q: no answer → D: no answer");
+});
+
+test("small talk is answered by the deep tier", () => {
+  assert.match(deepAnswer("thanks", faqs).text, /welcome/);
+  assert.match(deepAnswer("Thank you!", faqs).text, /welcome/);
+  assert.match(deepAnswer("ok", faqs).text, /Great/);
+  assert.match(deepAnswer("bye", faqs).text, /Goodbye/);
+});
+
+test("out-of-scope topics are declined instead of getting a wrong FAQ", () => {
+  for (const q of ["cancel my order", "I want to cancel", "change my delivery address", "payment failed", "is cash on delivery available"]) {
+    assert.equal(isOutOfScope(q), true, q);
+    assert.equal(quickAnswer(q, faqs), null, q);
+    assert.equal(deepAnswer(q, faqs), null, q);
+  }
+  assert.equal(isOutOfScope("where is my order"), false);
 });

@@ -14,6 +14,21 @@ const SYNONYMS = [
 ];
 const GREETING = /\b(hi|hello|hey|namaste|good (morning|afternoon|evening))\b/;
 
+// Small talk the deep tier can answer without any FAQ.
+const SMALL_TALK = [
+  [/\b(thanks|thank you|thx|dhanyavaad|shukriya)\b/, "You're welcome! 😊 Anything else I can help with?"],
+  [/\b(bye|goodbye|see you)\b/, "Goodbye! 👋 Have a great day."],
+  [/\bhow are you\b/, "I'm doing well, thanks for asking! How can I help with your order today?"],
+  [/^(ok|okay|cool|great|fine|got it)[.!]*$/, "Great! Let me know if you have any other questions. 🙂"],
+];
+
+// Topics we have no FAQ for. Matching them to the nearest FAQ would give a wrong answer,
+// so both tiers decline and the chain ends with a human.
+const OUT_OF_SCOPE =
+  /\b(cancel\w*|address|payment fail\w*|payment\s+(issue|problem)|cash on delivery|cod|invoice|bill|warranty|working hours|timings?|complain\w*)\b/;
+
+export const isOutOfScope = (text) => OUT_OF_SCOPE.test(text.toLowerCase());
+
 export function expandSynonyms(text) {
   let t = text.toLowerCase();
   for (const [pattern, word] of SYNONYMS) t = t.replace(pattern, word);
@@ -22,15 +37,19 @@ export function expandSynonyms(text) {
 
 // Tier 1: strict match on the FAQ wording.
 export function quickAnswer(text, faqs) {
+  if (isOutOfScope(text)) return null;
   const f = bestFaq(text, faqs, 2);
   return f ? { text: f.answer, faqId: f.id } : null;
 }
 
 // Tier 2: broader match: greetings, synonyms and a looser threshold.
 export function deepAnswer(text, faqs) {
-  if (GREETING.test(text.toLowerCase())) {
+  const lower = text.toLowerCase().trim();
+  for (const [pattern, reply] of SMALL_TALK) if (pattern.test(lower)) return { text: reply, faqId: null };
+  if (GREETING.test(lower)) {
     return { text: "Hello! 👋 Ask me about orders, returns or refunds.", faqId: null };
   }
+  if (isOutOfScope(lower)) return null;
   const f = bestFaq(expandSynonyms(text), faqs, 1);
   return f ? { text: f.answer, faqId: f.id } : null;
 }
@@ -40,7 +59,7 @@ export function deepAnswer(text, faqs) {
 export async function escalate(question, tiers, onStep = () => {}) {
   const trail = [];
   for (const tier of tiers) {
-    onStep(tier);
+    onStep(tier, trail); // trail so far, so the caller can say why it is escalating
     let outcome;
     try {
       const answer = await withTimeout(Promise.resolve().then(() => tier.run(question)), tier.timeoutMs);
