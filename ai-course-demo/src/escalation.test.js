@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { deepAnswer, escalate, expandSynonyms, isOutOfScope, quickAnswer, trailText } from "./escalation.js";
+import { deepAnswer, detectIntent, escalate, expandSynonyms, isOutOfScope, quickAnswer, trailText } from "./escalation.js";
 import { faqs } from "./demoData.js";
 
 const never = () => new Promise(() => {});
@@ -74,4 +74,19 @@ test("out-of-scope topics are declined instead of getting a wrong FAQ", () => {
     assert.equal(deepAnswer(q, faqs), null, q);
   }
   assert.equal(isOutOfScope("where is my order"), false);
+});
+
+test("deep tier understands everyday wording by intent, with priority", () => {
+  const cases = {
+    "can you tell me the status of my product ?": 1,
+    "what is the status of my kettle": 1,
+    "I haven't received my item": 1,
+    "refund status": 3,
+    "status of my refund": 3,
+    "how do I return my product": 2,
+    "my item is damaged": 2,
+    "I want to exchange the kettle": 2,
+  };
+  for (const [q, faqId] of Object.entries(cases)) assert.equal(deepAnswer(q, faqs)?.faqId, faqId, q);
+  assert.equal(detectIntent("what's the weather today"), null);
 });
