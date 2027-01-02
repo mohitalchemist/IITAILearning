@@ -359,7 +359,24 @@ export default function App() {
                   ⏳ {pendingVotes} vote{pendingVotes === 1 ? "" : "s"} waiting to sync
                 </span>
               )}
-              <span className="demo-badge small">Demo – answers from FAQs</span>
+              <label className="mode-picker">
+                Demo mode
+                <select
+                  value={SIMULATE ?? ""}
+                  onChange={(e) => {
+                    // Reload with ?simulate=<mode> so every part of the app starts in that mode.
+                    const url = new URL(window.location.href);
+                    if (e.target.value) url.searchParams.set("simulate", e.target.value);
+                    else url.searchParams.delete("simulate");
+                    window.location.href = url.toString();
+                  }}
+                >
+                  <option value="">Normal</option>
+                  <option value="slow">Slow (⚡ times out → 🔍)</option>
+                  <option value="botdown">Bot down (→ 🙋 human)</option>
+                  <option value="outage">Database outage</option>
+                </select>
+              </label>
             </span>
           </div>
           <div className="messages">
