@@ -12,7 +12,8 @@ function words(text) {
 
 // Pick the FAQ (from Supabase, or the demo list) that shares the most words with the message.
 // Words in the question count double. No AI is involved, just word matching.
-export function bestFaq(text, faqs) {
+// minScore: how strong the match must be (2 = strict, 1 = loose).
+export function bestFaq(text, faqs, minScore = 2) {
   const asked = words(text);
   let best = null;
   let bestScore = 0;
@@ -25,5 +26,5 @@ export function bestFaq(text, faqs) {
       bestScore = score;
     }
   }
-  return bestScore >= 2 ? best : null;
+  return bestScore >= minScore ? best : null;
 }

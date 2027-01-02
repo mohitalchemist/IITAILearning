@@ -41,6 +41,7 @@ export const suggestionChips = [
   { label: "↩️ Return an item", message: "How do I return an item?" },
   { label: "💰 Refund status", message: "When will I get my refund?" },
   { label: "👋 Say hello", message: "Hello!" },
+  { label: "🙋 Talk to a person", message: "I want to talk to a person" },
 ];
 
 export const fallbackReply =

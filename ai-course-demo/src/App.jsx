@@ -1,14 +1,18 @@
-import { useEffect, useRef, useState } from "react";
-import {
-  cannedReplies,
-  fallbackReply,
-  faqs as demoFaqs,
-  starterMessages,
-  suggestionChips,
-} from "./demoData.js";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { faqs as demoFaqs, starterMessages, suggestionChips } from "./demoData.js";
 import { supabase } from "./supabaseClient.js";
-import { bestFaq } from "./faqMatch.js";
 import Fireworks from "./Fireworks.jsx";
+import { deepAnswer, escalate, quickAnswer, trailText } from "./escalation.js";
+import {
+  FAQ_TIMEOUT_MS,
+  SIMULATE,
+  flushFeedback,
+  loadFaqCache,
+  pendingFeedback,
+  queueFeedback,
+  saveFaqCache,
+  withTimeout,
+} from "./resilience.js";
 
 const prefersReducedMotion =
   typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -16,21 +20,72 @@ const prefersReducedMotion =
 const sourceLabels = {
   loading: "Loading FAQs…",
   supabase: "Loaded from Supabase",
+  cached: "Saved copy of FAQs",
   demo: "Built-in demo FAQs",
 };
 
-// Returns the reply text and which FAQ (if any) produced it.
-function getReply(text, faqs) {
-  const faq = bestFaq(text, faqs);
-  if (faq) return { text: faq.answer, faqId: faq.id };
-  const lower = text.toLowerCase();
-  const match = cannedReplies.find((r) => r.keywords.some((k) => lower.includes(k)));
-  return { text: match ? match.reply : fallbackReply, faqId: null };
+const HUMAN_WORDS = /\b(human|agent|person|representative|someone|customer care)\b/;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const supabaseDown = SIMULATE === "outage" || SIMULATE === "slow";
+const SIMULATE_LABELS = {
+  outage: "a Supabase outage",
+  slow: "a slow Supabase and a slow quick-answer tier",
+  botdown: "a chatbot failure (both answer tiers fail)",
+};
+
+// FAQ loading: first attempt, then one retry with more time, then saved copy, then built-in FAQs.
+const LOAD_ATTEMPTS_MS = [FAQ_TIMEOUT_MS, FAQ_TIMEOUT_MS * 2];
+
+// The chat's escalation chain. Tier 3 (a human) is offered by the app when both fail.
+function chatTiers(faqs) {
+  return [
+    {
+      key: "quick",
+      label: "⚡ Quick answer",
+      timeoutMs: 1500,
+      // ?simulate=slow or botdown: the quick tier hangs, so it times out.
+      run: (q) => (SIMULATE === "slow" || SIMULATE === "botdown" ? new Promise(() => {}) : quickAnswer(q, faqs)),
+    },
+    {
+      key: "deep",
+      label: "🔍 Deep search",
+      timeoutMs: 3000,
+      run: async (q) => {
+        await sleep(700); // broader search is slower
+        if (SIMULATE === "botdown") throw new Error("Simulated deep-search failure");
+        return deepAnswer(q, faqs);
+      },
+    },
+  ];
 }
+
+const HANDOFF_TEXT =
+  "Sorry, I couldn't find an answer to that. 😔 Would you like to talk to a person from our support team?";
+const HUMAN_TEXT =
+  "Connecting you to a support agent… (demo)\n" +
+  "In a real product this would open a ticket for a human agent. You can also reach the (fictional) team at " +
+  "support@asahaay.example or 1800-000-0000, Mon–Sat 9am–6pm.";
 
 const feedbackLabels = {
   saved: "Thanks for your feedback! 🙏",
+  queued: "Thanks for your feedback! 🙏 (will sync when we're back online)",
 };
+
+// Send one feedback row to Supabase. Returns true if saved.
+async function sendFeedback(row) {
+  if (!supabase || supabaseDown) return false; // simulated outage: behave like Supabase is down
+  try {
+    const { error } = await withTimeout(supabase.from("answer_feedback").insert(row), 8000);
+    if (error && error.code !== "23505") {
+      console.warn("Feedback not saved yet:", error.message);
+      return false;
+    }
+    return true;
+  } catch (e) {
+    console.warn("Feedback not saved yet:", e.message);
+    return false;
+  }
+}
 
 export default function App() {
   const [messages, setMessages] = useState(starterMessages);
@@ -39,71 +94,164 @@ export default function App() {
   const chatEnd = useRef(null);
   const [faqs, setFaqs] = useState(demoFaqs);
   const [faqSource, setFaqSource] = useState(supabase ? "loading" : "demo");
+  const [faqReason, setFaqReason] = useState(supabase ? "" : "Supabase not configured");
   const [fireworksOn, setFireworksOn] = useState(!prefersReducedMotion);
+  const [online, setOnline] = useState(() => (typeof navigator === "undefined" ? true : navigator.onLine));
+  const [pendingVotes, setPendingVotes] = useState(() => pendingFeedback().length);
+  const [busy, setBusy] = useState(false);
 
-  // Load published FAQs from Supabase; keep the built-in demo FAQs on any problem.
-  useEffect(() => {
+  // Load FAQs with fallbacks: live Supabase -> saved copy from last visit -> built-in demo FAQs.
+  const loadFaqs = useCallback(async () => {
     if (!supabase) return;
-    let cancelled = false;
-    supabase
-      .from("faq_entries")
-      .select("id, question, answer")
-      .eq("is_published", true)
-      .order("id")
-      .then(({ data, error }) => {
-        if (cancelled) return;
-        if (error || !data?.length) {
-          setFaqSource("demo");
-          return;
-        }
+    setFaqSource("loading");
+    let lastError;
+    for (const [i, ms] of LOAD_ATTEMPTS_MS.entries()) {
+      if (i > 0) setFaqReason(`retrying (attempt ${i + 1})…`);
+      try {
+        let query;
+        if (SIMULATE === "outage") query = Promise.resolve({ data: null, error: { message: "Simulated outage" } });
+        else if (SIMULATE === "slow") query = new Promise(() => {}); // never answers -> timeout
+        else query = supabase.from("faq_entries").select("id, question, answer").eq("is_published", true).order("id");
+        const { data, error } = await withTimeout(query, ms);
+        if (error || !data?.length) throw error ?? new Error("No published FAQs");
         setFaqs(data);
         setFaqSource("supabase");
-      });
-    return () => {
-      cancelled = true;
-    };
+        setFaqReason("");
+        saveFaqCache(data);
+        return;
+      } catch (err) {
+        lastError = err;
+        if (!navigator.onLine) break; // no point retrying while offline
+      }
+    }
+    {
+      const reason = !navigator.onLine
+        ? "you're offline"
+        : lastError?.code === "TIMEOUT"
+          ? `Supabase timed out twice`
+          : "Supabase unavailable after 2 attempts";
+      const cache = loadFaqCache();
+      setFaqs(cache ? cache.faqs : demoFaqs);
+      setFaqSource(cache ? "cached" : "demo");
+      setFaqReason(reason);
+    }
   }, []);
+
+  // Re-send any votes that failed earlier.
+  const syncVotes = useCallback(async () => {
+    if (!pendingFeedback().length) return;
+    await flushFeedback(async (row) => ((await sendFeedback(row)) ? { error: null } : { error: { message: "not sent" } }));
+    setPendingVotes(pendingFeedback().length);
+  }, []);
+
+  useEffect(() => {
+    loadFaqs();
+    syncVotes();
+  }, [loadFaqs, syncVotes]);
+
+  // Offline banner, and retry everything when the connection comes back.
+  useEffect(() => {
+    const goOnline = () => {
+      setOnline(true);
+      syncVotes();
+      loadFaqs();
+    };
+    const goOffline = () => setOnline(false);
+    window.addEventListener("online", goOnline);
+    window.addEventListener("offline", goOffline);
+    return () => {
+      window.removeEventListener("online", goOnline);
+      window.removeEventListener("offline", goOffline);
+    };
+  }, [loadFaqs, syncVotes]);
+
+  // While votes are waiting, retry every 30 seconds.
+  useEffect(() => {
+    if (!pendingVotes) return;
+    const timer = setInterval(syncVotes, 30000);
+    return () => clearInterval(timer);
+  }, [pendingVotes, syncVotes]);
 
   useEffect(() => {
     chatEnd.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }, [messages]);
 
-  function send(text) {
+  async function send(text) {
     const trimmed = text.trim();
-    if (!trimmed) return;
-    const userMsg = { id: nextId.current++, from: "user", text: trimmed };
-    const reply = getReply(trimmed, faqs);
-    const botMsg = {
-      id: nextId.current++,
-      from: "bot",
-      text: reply.text,
-      faqId: reply.faqId,
-      askedText: trimmed,
-      rateable: true,
-      vote: null, // "up" | "down"
-      feedback: null, // "saved" once voted
-    };
-    setMessages((m) => [...m, userMsg, botMsg]);
+    if (!trimmed || busy) return;
     setInput("");
+    const userMsg = { id: nextId.current++, from: "user", text: trimmed };
+
+    // Asked for a person directly: skip straight to the human tier.
+    if (HUMAN_WORDS.test(trimmed.toLowerCase())) {
+      setMessages((m) => [...m, userMsg, { id: nextId.current++, from: "bot", text: HUMAN_TEXT, route: "🙋 Human in the loop" }]);
+      return;
+    }
+
+    const botId = nextId.current++;
+    setMessages((m) => [
+      // An older "talk to a person?" offer expires once the conversation moves on.
+      ...m.map((x) => (x.handoff === "offered" ? { ...x, handoff: "expired" } : x)),
+      userMsg,
+      { id: botId, from: "bot", pending: true, text: "⚡ Looking for a quick answer…" },
+    ]);
+    setBusy(true);
+    const result = await escalate(trimmed, chatTiers(faqs), (tier) => {
+      if (tier.key === "deep") updateMessage(botId, { text: "🔍 Quick answer didn't work, escalating to deep search…" });
+    });
+    setBusy(false);
+
+    if (result.answer) {
+      updateMessage(botId, {
+        pending: false,
+        text: result.answer.text,
+        route: trailText(result.trail),
+        faqId: result.answer.faqId,
+        askedText: trimmed,
+        rateable: true,
+        vote: null, // "up" | "down"
+        feedback: null, // "saved" | "queued" once voted
+      });
+    } else {
+      // Both automated tiers failed: escalate to a human.
+      updateMessage(botId, {
+        pending: false,
+        text: HANDOFF_TEXT,
+        route: trailText(result.trail) + " → 🙋 Human in the loop",
+        handoff: "offered",
+      });
+    }
+  }
+
+  function answerHandoff(msg, wantsHuman) {
+    updateMessage(msg.id, { handoff: wantsHuman ? "human" : "declined" });
+    const text = wantsHuman ? HUMAN_TEXT : "No problem! Try asking about orders, returns or refunds. 🙂";
+    setMessages((m) => [
+      ...m,
+      { id: nextId.current++, from: "user", text: wantsHuman ? "🙋 Talk to a person" : "Keep chatting" },
+      { id: nextId.current++, from: "bot", text, route: wantsHuman ? "🙋 Human in the loop" : undefined },
+    ]);
   }
 
   function updateMessage(id, changes) {
     setMessages((list) => list.map((m) => (m.id === id ? { ...m, ...changes } : m)));
   }
 
-  // Save a thumbs up/down to Supabase (insert-only table; see the migration).
+  // Save a thumbs up/down to Supabase (insert-only table). If that fails, keep it and retry later.
   async function rate(msg, helpful) {
     if (msg.vote) return;
     // The visitor always sees the thank-you right away; saving happens in the background.
     updateMessage(msg.id, { vote: helpful ? "up" : "down", feedback: "saved" });
-    if (!supabase) return;
-    const { error } = await supabase.from("answer_feedback").insert({
+    const row = {
+      id: crypto.randomUUID(), // lets a retry recognise a vote that was already saved
       user_message: msg.askedText.slice(0, 300),
       faq_id: msg.faqId,
       answer: msg.text.slice(0, 1000),
       helpful,
-    });
-    if (error) console.warn("Feedback not saved:", error.message);
+    };
+    if (await sendFeedback(row)) return;
+    setPendingVotes(queueFeedback(row));
+    updateMessage(msg.id, { feedback: "queued" });
   }
 
   return (
@@ -130,6 +278,18 @@ export default function App() {
         </div>
       </header>
 
+      {!online && (
+        <div className="offline-banner" role="status">
+          📴 You&apos;re offline. Showing saved answers; feedback will sync when you&apos;re back online.
+        </div>
+      )}
+      {SIMULATE && (
+        <div className="simulate-banner" role="status">
+          🧪 Demo mode: simulating {SIMULATE_LABELS[SIMULATE] ?? SIMULATE}. Remove{" "}
+          <code>?simulate={SIMULATE}</code> from the address to go back to normal.
+        </div>
+      )}
+
       <div className="festive-banner" role="status">
         <span className="festive-text">✨ Advance Wishes for a Happy New Year 2027! ✨</span>
         <span className="festive-sub">May 2027 bring you joy, health and success. Warm wishes from the ASahaay team</span>
@@ -144,7 +304,17 @@ export default function App() {
         <section className="faqs">
           <div className="faq-header">
             <h2>Popular questions</h2>
-            <span className={`source-label ${faqSource}`}>{sourceLabels[faqSource]}</span>
+            <span className="source-wrap">
+              <span className={`source-label ${faqSource}`} title={faqReason || undefined}>
+                {sourceLabels[faqSource]}
+                {faqReason && ` · ${faqReason}`}
+              </span>
+              {(faqSource === "cached" || faqSource === "demo") && supabase && (
+                <button className="retry" onClick={loadFaqs}>
+                  ↻ Retry
+                </button>
+              )}
+            </span>
           </div>
           <div className="faq-grid">
             {faqs.map((f) => (
@@ -160,12 +330,30 @@ export default function App() {
         <section className="chat">
           <div className="chat-header">
             <h2>Chat with Sahaay</h2>
-            <span className="demo-badge small">Demo – answers from FAQs</span>
+            <span className="chat-badges">
+              {pendingVotes > 0 && (
+                <span className="pending-note" title="Saved in your browser; sent automatically when Supabase is reachable">
+                  ⏳ {pendingVotes} vote{pendingVotes === 1 ? "" : "s"} waiting to sync
+                </span>
+              )}
+              <span className="demo-badge small">Demo – answers from FAQs</span>
+            </span>
           </div>
           <div className="messages">
             {messages.map((m) => (
               <div key={m.id} className={`msg ${m.from}`}>
-                <div className={`bubble ${m.from}`}>{m.text}</div>
+                <div className={`bubble ${m.from} ${m.pending ? "pending" : ""}`}>{m.text}</div>
+                {m.route && <div className="route">{m.route}</div>}
+                {m.handoff === "offered" && (
+                  <div className="handoff">
+                    <button className="chip" onClick={() => answerHandoff(m, true)}>
+                      🙋 Talk to a person
+                    </button>
+                    <button className="chip" onClick={() => answerHandoff(m, false)}>
+                      Keep chatting
+                    </button>
+                  </div>
+                )}
                 {m.rateable && (
                   <div className="feedback">
                     <span>Was this helpful?</span>
@@ -194,7 +382,7 @@ export default function App() {
           </div>
           <div className="chips" aria-label="Suggested questions">
             {suggestionChips.map((c) => (
-              <button key={c.label} className="chip" onClick={() => send(c.message)}>
+              <button key={c.label} className="chip" onClick={() => send(c.message)} disabled={busy}>
                 {c.label}
               </button>
             ))}
@@ -212,7 +400,7 @@ export default function App() {
               placeholder="Type a message, e.g. 'How do I return an item?'"
               aria-label="Message"
             />
-            <button type="submit" disabled={!input.trim()}>
+            <button type="submit" disabled={!input.trim() || busy}>
               Send
             </button>
           </form>
